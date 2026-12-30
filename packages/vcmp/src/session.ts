@@ -96,6 +96,8 @@ export class VcmpSession<P = unknown> {
 	// Set once the session has closed — by the socket's close event or by abandon(). A closed
 	// session ignores all later socket events, so that it closes exactly once.
 	private closed = false;
+	// Set once an error has started closing the socket, so that further errors don't close it again
+	private errorClosing = false;
 
 	private callbacks = new Map<string, PromiseCallbacks>();
 
@@ -537,11 +539,17 @@ export class VcmpSession<P = unknown> {
 	};
 
 	private handleError = () => {
-		if (this.closed) {
+		if (this.closed || this.errorClosing) {
 			return;
 		}
+		// Set before closing: Node 22's WebSocket fires another error synchronously from close()
+		this.errorClosing = true;
 		this.debug?.warn("WebSocket session error");
-		if (this.webSocket) {
+		if (this.webSocket?.readyState == 0) { // 0...CONNECTING
+			// Node 22's WebSocket reports a failed connection while still CONNECTING and never fires close
+			this.abandon("WebSocket error");
+		}
+		else if (this.webSocket) {
 			this.webSocket.close();
 		}
 	};
