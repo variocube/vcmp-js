@@ -160,6 +160,34 @@ describe("VcmpClient", () => {
 		second.fireClose();
 	});
 
+	it("reconnects when the socket fails while still connecting and never closes", async () => {
+		ControlledWebSocket.instances = [];
+		const client = new VcmpClient("ws://test", {
+			customWebSocket: ControlledWebSocket as any,
+			reconnectTimeout: 20,
+		});
+		let closeEvents = 0;
+		client.onClose = () => closeEvents++;
+		client.start();
+		const first = ControlledWebSocket.instances[0];
+		let closeCalls = 0;
+		first.close = () => {
+			if (++closeCalls < 10) {
+				first.onerror?.();
+			}
+			first.readyState = 2; // CLOSING
+		};
+		try {
+			first.onerror?.();
+			expect(closeCalls).to.be.equal(1);
+			expect(closeEvents).to.be.equal(1);
+			await waitFor(() => ControlledWebSocket.instances.length === 2, 1000);
+		}
+		finally {
+			client.stop();
+		}
+	});
+
 	it("cancels a pending reconnect when start() is called", async () => {
 		ControlledWebSocket.instances = [];
 		const client = new VcmpClient("ws://test", {

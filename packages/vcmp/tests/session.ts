@@ -365,6 +365,46 @@ describe("VcmpSession", () => {
 		expect(session.isOpen).to.be.false;
 	});
 
+	it("closes the socket only once when closing it fires another error synchronously", () => {
+		const webSocket = new BlackHoledWebSocket();
+		webSocket.close = () => {
+			webSocket.closeCalls++;
+			if (webSocket.closeCalls < 10) {
+				webSocket.onerror?.();
+			}
+		};
+		const session = createSession(webSocket);
+		let closeEvents = 0;
+		session.onClose = () => closeEvents++;
+		webSocket.onerror?.();
+		expect(webSocket.closeCalls).to.be.equal(1);
+		expect(closeEvents).to.be.equal(0);
+		webSocket.fireLateClose();
+		expect(closeEvents).to.be.equal(1);
+	});
+
+	it("abandons a session whose socket fails while still connecting and never closes", () => {
+		const webSocket = new BlackHoledWebSocket();
+		webSocket.readyState = 0; // CONNECTING
+		webSocket.close = () => {
+			webSocket.closeCalls++;
+			if (webSocket.closeCalls < 10) {
+				webSocket.onerror?.();
+			}
+			webSocket.readyState = 2; // CLOSING
+		};
+		const session = createSession(webSocket);
+		let closeEvents = 0;
+		session.onClose = () => closeEvents++;
+		webSocket.onerror?.();
+		expect(webSocket.closeCalls).to.be.equal(1);
+		expect(closeEvents).to.be.equal(1);
+		webSocket.onerror?.();
+		webSocket.fireLateClose();
+		expect(webSocket.closeCalls).to.be.equal(1);
+		expect(closeEvents).to.be.equal(1);
+	});
+
 	it("NAKs with a fallback when the handler error cannot be serialized", async () => {
 		const webSocket = new FakeWebSocket();
 		const circular: any = {title: "foo", status: 400};
